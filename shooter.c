@@ -222,17 +222,9 @@ void main(void)
     // freeTail remains 0, pointing to the head of the free missile queue
 
     // Initialize fuel sprite positions (bottom right corner, 3-digit display)
-#ifdef TARGET_GG
-    // Game Gear: 160x144, position at bottom right
-    SMS_updateSpritePosition(fuelSpriteID[0], 136, 136);
-    SMS_updateSpritePosition(fuelSpriteID[1], 144, 136);
-    SMS_updateSpritePosition(fuelSpriteID[2], 152, 136);
-#else
-    // Master System: 256x192, position at bottom right
-    SMS_updateSpritePosition(fuelSpriteID[0], 232, 184);
-    SMS_updateSpritePosition(fuelSpriteID[1], 240, 184);
-    SMS_updateSpritePosition(fuelSpriteID[2], 248, 184);
-#endif
+    SMS_updateSpritePosition(fuelSpriteID[0], (uint8_t)(SCREEN_WIDTH + (TEXT_X_OFFSET * 8) - 24), (uint8_t)(SCREEN_HEIGHT + (TEXT_Y_OFFSET * 8)- 8));
+    SMS_updateSpritePosition(fuelSpriteID[1], (uint8_t)(SCREEN_WIDTH + (TEXT_X_OFFSET * 8) - 16), (uint8_t)(SCREEN_HEIGHT + (TEXT_Y_OFFSET * 8)- 8));
+    SMS_updateSpritePosition(fuelSpriteID[2], (uint8_t)(SCREEN_WIDTH + (TEXT_X_OFFSET * 8) - 8), (uint8_t)(SCREEN_HEIGHT + (TEXT_Y_OFFSET * 8)- 8));
 
     // Initialize fuel display with current fuel amount
     updateFuelDisplay(fuel, fuelSpriteID[0], fuelSpriteID[1], fuelSpriteID[2]);
