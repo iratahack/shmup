@@ -235,8 +235,11 @@ void main(void)
         static uint16_t keyStatus, lastKey;
         static uint16_t directionalNow, directionalPrev;
         static uint8_t ySpeed, xSpeed;
+        static int8_t vx = 0, vy = 0;  // Velocity with fixed-point (scaled by 4)
         static const uint8_t *shipImg;
         static uint8_t fuelBurnFrames;
+        static int8_t maxVx, maxVy;  // Max velocity based on mode
+        static int8_t accelX, accelY;  // Current acceleration/deceleration
 
         // Halt until the next interrupt (vblank at ~60 Hz), synchronising the loop to the display.
         __asm__("halt");
@@ -280,6 +283,10 @@ void main(void)
 
         ySpeed = doubleSpeedMode ? SHIP_Y_SPEED_FAST : SHIP_Y_SPEED;
         xSpeed = doubleSpeedMode ? SHIP_X_SPEED_FAST : SHIP_X_SPEED;
+        
+        // Set max velocities based on mode (scaled by VELOCITY_SCALE for fixed-point math)
+        maxVx = (int8_t)(xSpeed * VELOCITY_SCALE);
+        maxVy = (int8_t)(ySpeed * VELOCITY_SCALE);
 
         // Fuel consumption: depletes at 1 fuel/sec (normal) or 3 fuel/sec (double-speed)
         if (fuel > 0)
@@ -305,56 +312,115 @@ void main(void)
         shipImg = shipTilesCenter;
         if (fuel > 0)
         {
-            // Up or Down?
+            // Vertical velocity: accelerate if button pressed, decelerate otherwise
             if (keyStatus & PORT_A_KEY_UP)
             {
-                if (spriteY > SCREEN_Y_OFFSET)
-                    spriteY = (spriteY - SCREEN_Y_OFFSET >= ySpeed) ? spriteY - ySpeed : SCREEN_Y_OFFSET;
-#ifdef TARGET_GG
-                else
-                    try_scroll_up(ySpeed);
-#endif
+                // Accelerate upward (negative velocity)
+                accelY = -SHIP_ACCEL;
+                vy = (vy - SHIP_ACCEL < -maxVy) ? -maxVy : vy - SHIP_ACCEL;
             }
             else if (keyStatus & PORT_A_KEY_DOWN)
+            {
+                // Accelerate downward (positive velocity)
+                accelY = SHIP_ACCEL;
+                vy = (vy + SHIP_ACCEL > maxVy) ? maxVy : vy + SHIP_ACCEL;
+            }
+            else
+            {
+                // Decelerate toward zero
+                if (vy > 0)
+                    vy = (vy > SHIP_DECEL) ? vy - SHIP_DECEL : 0;
+                else if (vy < 0)
+                    vy = (vy < -SHIP_DECEL) ? vy + SHIP_DECEL : 0;
+            }
+            
+            // Horizontal velocity: accelerate if button pressed, decelerate otherwise
+            if (keyStatus & PORT_A_KEY_LEFT)
+            {
+                // Accelerate leftward (negative velocity)
+                vx = (vx - SHIP_ACCEL < -maxVx) ? -maxVx : vx - SHIP_ACCEL;
+                shipImg = shipTilesLeft;
+            }
+            else if (keyStatus & PORT_A_KEY_RIGHT)
+            {
+                // Accelerate rightward (positive velocity)
+                vx = (vx + SHIP_ACCEL > maxVx) ? maxVx : vx + SHIP_ACCEL;
+                shipImg = shipTilesRight;
+            }
+            else
+            {
+                // Decelerate toward zero
+                if (vx > 0)
+                    vx = (vx > SHIP_ACCEL) ? vx - SHIP_ACCEL : 0;
+                else if (vx < 0)
+                    vx = (vx < -SHIP_ACCEL) ? vx + SHIP_ACCEL : 0;
+            }
+            
+            // Apply velocity to position (divide by VELOCITY_SCALE to convert from fixed-point)
+            static int8_t deltaY, deltaX;
+            deltaY = vy / VELOCITY_SCALE;
+            deltaX = vx / VELOCITY_SCALE;
+            
+            // Update Y position with clamping
+            if (deltaY < 0)
+            {
+                if (spriteY > SCREEN_Y_OFFSET)
+                    spriteY = (spriteY + deltaY < SCREEN_Y_OFFSET) ? SCREEN_Y_OFFSET : spriteY + deltaY;
+#ifdef TARGET_GG
+                else if (deltaY < 0)
+                    try_scroll_up(-deltaY);
+#endif
+            }
+            else if (deltaY > 0)
             {
                 static uint8_t maxY;
                 maxY = (uint8_t)(SCREEN_Y_OFFSET + SCREEN_HEIGHT - SPRITE_HEIGHT);
                 if (spriteY < maxY)
-                    spriteY = (spriteY + ySpeed <= maxY) ? spriteY + ySpeed : maxY;
+                    spriteY = (spriteY + deltaY > maxY) ? maxY : spriteY + deltaY;
 #ifdef TARGET_GG
-                else
-                    try_scroll_down(ySpeed);
+                else if (deltaY > 0)
+                    try_scroll_down(deltaY);
 #endif
             }
-
-            // Left or Right?
-            if (keyStatus & PORT_A_KEY_LEFT)
+            
+            // Update X position with clamping
+            if (deltaX < 0)
             {
                 if (spriteX > SCREEN_X_OFFSET)
                 {
-                    spriteX = (spriteX - SCREEN_X_OFFSET >= xSpeed) ? spriteX - xSpeed : SCREEN_X_OFFSET;
-                    shipImg = shipTilesLeft;
+                    spriteX = (spriteX + deltaX < SCREEN_X_OFFSET) ? SCREEN_X_OFFSET : spriteX + deltaX;
                 }
 #ifdef TARGET_GG
-                else if (try_scroll_left(xSpeed))
+                else if (deltaX < 0 && try_scroll_left(-deltaX))
                     shipImg = shipTilesLeft;
 #endif
             }
-            else if (keyStatus & PORT_A_KEY_RIGHT)
+            else if (deltaX > 0)
             {
                 static uint8_t maxX;
-
                 maxX = (uint8_t)(SCREEN_X_OFFSET + SCREEN_WIDTH - SPRITE_WIDTH);
                 if (spriteX < maxX)
                 {
-                    spriteX = (spriteX + xSpeed <= maxX) ? spriteX + xSpeed : maxX;
-                    shipImg = shipTilesRight;
+                    spriteX = (spriteX + deltaX > maxX) ? maxX : spriteX + deltaX;
                 }
 #ifdef TARGET_GG
-                else if (try_scroll_right(xSpeed))
+                else if (deltaX > 0 && try_scroll_right(deltaX))
                     shipImg = shipTilesRight;
 #endif
             }
+        }
+        else
+        {
+            // No fuel: decelerate to a complete stop
+            if (vy > 0)
+                vy = (vy > SHIP_DECEL) ? vy - SHIP_DECEL : 0;
+            else if (vy < 0)
+                vy = (vy < -SHIP_DECEL) ? vy + SHIP_DECEL : 0;
+            
+            if (vx > 0)
+                vx = (vx > SHIP_ACCEL) ? vx - SHIP_ACCEL : 0;
+            else if (vx < 0)
+                vx = (vx < -SHIP_ACCEL) ? vx + SHIP_ACCEL : 0;
         }
         SMS_updateMetaSpriteImage(shipSpriteID, shipImg);
 

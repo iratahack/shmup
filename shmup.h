@@ -8,11 +8,16 @@
 #define SPRITE_WIDTH 32
 #define SPRITE_HEIGHT 32
 
-// Ship movement speeds
+// Ship movement speeds (now used as max velocity)
 #define SHIP_X_SPEED 2
 #define SHIP_Y_SPEED 2
 #define SHIP_X_SPEED_FAST (SHIP_X_SPEED * 2)
 #define SHIP_Y_SPEED_FAST (SHIP_Y_SPEED * 2)
+
+// Ship acceleration/deceleration (fixed-point with 4x scale factor for 0.25 increments)
+#define SHIP_ACCEL 1        // 0.25 pixels/frame² (1/4 with scale)
+#define SHIP_DECEL 2        // 0.5 pixels/frame² (2/4 with scale)
+#define VELOCITY_SCALE 4    // Divisor for fixed-point math
 
 // Input mechanics
 #define DOUBLE_TAP_WINDOW 20
