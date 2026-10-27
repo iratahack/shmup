@@ -100,12 +100,12 @@ source for the GG's 160×144 visible window.
 
 | Target | Description |
 |--------|-------------|
-| `make` / `make all` | Build `zSMSlib.lib` (if needed) then compile and link `shooter.sms` |
-| `make GG=1` | Build `zSMSlib_GG.lib` (if needed) then compile and link `shooter.gg` for Game Gear |
+| `make` / `make all` | Build SMSlib (incrementally), then compile and link `shooter.sms` (intermediates in `obj-sms/`) |
+| `make GG=1` | Build SMSlib (incrementally), then compile and link `shooter.gg` for Game Gear (intermediates in `obj-gg/`) |
 | `make dis` | Disassemble the ROM using `z88dk-dis` and the generated map file (requires `z88dk-dis` in path) |
 | `make run` | Build the ROM and launch it in the emulator (configured via `EMU` variable) |
-| `make clean` | Remove local build artifacts (`*.o`, `*.bin`, `*.sms`, `*.gg`, `*.map`, `*.pal`, `*.tiles`) |
-| `make distclean` | Like `clean`, but also removes the built SMSlib libraries and their object files |
+| `make clean` | Remove `obj-sms/`, `obj-gg/` and the ROM, map and bin files |
+| `make distclean` | Like `clean`, but also removes SMSlib's object files and libraries in `../devkitSMS/SMSlib/src` |
 
 ## Game Controls
 

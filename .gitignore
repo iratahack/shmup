@@ -5,3 +5,7 @@
 *.bin
 *.map
 *.sms
+*.gg
+obj-sms/
+obj-gg/
+build*/

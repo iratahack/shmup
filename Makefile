@@ -14,28 +14,37 @@ PEEP_OPTIONS=-custom-copt-rules=$(SMSLIB_INCDIR)/rules.copt
 ifeq ($(GG),1)
 CONFIG=-DTARGET_GG
 SUBTYPE=-subtype=gamegear
-SMSLIB_LIB=$(SMSLIB_BASE)/zSMSlib_GG.lib
+SMSLIB_NAME=SMSlib_GG
 ROM_EXT=gg
 TILE_OPTS=--gamegear
 else
 CONFIG=-DVDPTYPE_DETECTION
 SUBTYPE=
-SMSLIB_LIB=$(SMSLIB_BASE)/zSMSlib.lib
+SMSLIB_NAME=SMSlib
 ROM_EXT=sms
 endif
 
-CFLAGS=$(TARGET) $(SUBTYPE) $(CONFIG) $(PEEP_OPTIONS) -compiler=sdcc -SO3 -O3 -I$(SMSLIB_INCDIR) -c
-LDFLAGS=$(TARGET) $(SUBTYPE) $(CONFIG) -pragma-redirect:fputc_cons=_SMS_putchar -m -l$(SMSLIB_LIB) -create-app
+# Objects, converted assets and the SMSlib copy are kept per target, because
+# SMS and GG palettes differ.
+OBJDIR=obj-$(ROM_EXT)
+SMSLIB_LIB=$(OBJDIR)/z$(SMSLIB_NAME).lib
+
+CFLAGS=$(TARGET) $(SUBTYPE) $(CONFIG) $(PEEP_OPTIONS) -compiler=sdcc -SO3 -O3 -I$(SMSLIB_INCDIR)
+ASFLAGS=$(TARGET) $(SUBTYPE) -Ca-I$(OBJDIR)
+LDFLAGS=$(TARGET) $(SUBTYPE) $(CONFIG) -pragma-redirect:fputc_cons=_SMS_putchar -m -L$(OBJDIR) -lz$(SMSLIB_NAME) -create-app
 
 PROGNAME=shooter
 ASRC=$(wildcard *.asm)
 SRCS=$(wildcard *.c)
-OBJS=$(patsubst %.c,%.o,$(SRCS)) $(patsubst %.asm,%.o,$(ASRC))
+HDRS=$(wildcard *.h)
+OBJS=$(patsubst %.c,$(OBJDIR)/%.o,$(SRCS)) $(patsubst %.asm,$(OBJDIR)/%.o,$(ASRC))
+ASSETS=ship left_ship right_ship missile
+ASSET_FILES=$(foreach a,$(ASSETS),$(OBJDIR)/$(a).tiles $(OBJDIR)/$(a).pal)
 ROM=$(PROGNAME).$(ROM_EXT)
 
-.PHONY: all dis clean distclean run
+.PHONY: all dis clean distclean run smslib
 
-all: $(SMSLIB_LIB) $(ROM)
+all: $(ROM)
 
 dis: all
 	z88dk-dis -x $(PROGNAME).map $(ROM) | less
@@ -43,26 +52,35 @@ dis: all
 run: all
 	$(EMU) $(ROM)
 
-%.o: %.c
-	$(CC) $(CFLAGS) -o $@ $<
+$(OBJDIR):
+	mkdir -p $@
 
-ship.o: ship.asm ship.tiles ship.pal left_ship.tiles right_ship.tiles missile.tiles
-	$(CC) $(CFLAGS) -o $@ $<
+$(OBJDIR)/%.o: %.c $(HDRS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(ROM): $(OBJS)
-	$(LD) $(LDFLAGS) -o $@ $^
+$(OBJDIR)/ship.o: ship.asm $(ASSET_FILES) | $(OBJDIR)
+	$(CC) $(ASFLAGS) -c -o $@ $<
 
-$(SMSLIB_LIB):
+$(ROM): $(OBJS) $(SMSLIB_LIB)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS)
+
+# Always run the SMSlib sub-make so library source changes are picked up; the
+# copy only happens (and the ROM only relinks) when the library changed.
+# SMSlib compiles its shared objects once for both libs and adds -DTARGET_GG to
+# the GG-specific ones itself, so CONFIG must not include TARGET_GG here.
+smslib:
 	@echo "Building SMSlib for z88dk"
-	@make -C $(SMSLIB_INCDIR) CC=zcc CONFIG+="$(CONFIG)"
-	@cp $(SMSLIB_INCDIR)/SMSlib.lib $(SMSLIB_BASE)/zSMSlib.lib
-	@cp $(SMSLIB_INCDIR)/SMSlib_GG.lib $(SMSLIB_BASE)/zSMSlib_GG.lib
+	$(MAKE) -C $(SMSLIB_INCDIR) CC=zcc CONFIG+=-DVDPTYPE_DETECTION
 
-%.tiles: %.png
-	./sms_converter.py --tile8x16 --remove-blank --no-map --nomirror $(TILE_OPTS) $^ $*
+$(SMSLIB_LIB): smslib | $(OBJDIR)
+	@cmp -s $(SMSLIB_INCDIR)/$(SMSLIB_NAME).lib $@ || cp $(SMSLIB_INCDIR)/$(SMSLIB_NAME).lib $@
+
+$(OBJDIR)/%.tiles $(OBJDIR)/%.pal: %.png sms_converter.py | $(OBJDIR)
+	./sms_converter.py --tile8x16 --remove-blank --no-map --nomirror $(TILE_OPTS) $< $(OBJDIR)/$*
+
 clean:
-	rm -f *.o *.bin *.sms *.gg *.map *.pal *.tiles *.map
+	rm -rf obj-sms obj-gg
+	rm -f *.o *.bin *.sms *.gg *.map *.pal *.tiles
 
 distclean: clean
-	@make -C $(SMSLIB_INCDIR) CC=zcc clean
-	@rm -f $(SMSLIB_BASE)/zSMSlib_GG.lib $(SMSLIB_BASE)/zSMSlib.lib
+	$(MAKE) -C $(SMSLIB_INCDIR) CC=zcc clean
